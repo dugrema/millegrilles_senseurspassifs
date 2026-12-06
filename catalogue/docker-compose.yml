@@ -24,6 +24,7 @@ services:
       - MG_MQ_PORT=${MQ_PORT:-5673}
       - MG_MONGO_HOST=mongo
       - KEYFILE=/run/secrets/key_cert.pem
+      - X25519KEYFILE=/run/secrets/xkey.pem
       - CAFILE=/run/secrets/millegrille.pem
       - MG_REDIS_URL=rediss://client_rust@redis:6379#insecure
       - MG_REDIS_PASSWORD_FILE=/run/secrets/passwd.redis.txt
@@ -44,6 +45,8 @@ services:
     secrets:
       - source: senseurspassifs_backend
         target: key_cert.pem
+      - source: senseurspassifs_backend_xkey
+        target: xkey.pem
       - source: passwd_redis
         target: passwd.redis.txt
     networks:
@@ -56,5 +59,7 @@ configs:
 secrets:
   senseurspassifs_backend:
     file: ${MILLEGRILLES_ROOT}/secrets/senseurspassifs_backend.pem
+  senseurspassifs_backend_xkey:
+    file: ${MILLEGRILLES_ROOT}/secrets/senseurspassifs_backend.xkey.pem
   passwd_redis:
     file: ${MILLEGRILLES_ROOT}/secrets/redis.txt
