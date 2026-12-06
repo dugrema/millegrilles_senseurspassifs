@@ -15,6 +15,7 @@ use millegrilles_common_rust::v3::impls::config_service::ConfigServiceDbImpl;
 use millegrilles_common_rust::v3::impls::format_service::FormatServiceImpl;
 use millegrilles_common_rust::v3::impls::messaging_service::MessagingServiceImpl;
 use millegrilles_common_rust::v3::impls::security_service::SecurityServiceImpl;
+use millegrilles_common_rust::v3::models::BackupPrivateKeys;
 use std::sync::Arc;
 use millegrilles_common_rust::openssl::pkey::{PKey, Private};
 use millegrilles_common_rust::v3::impls::backup_service::DomainBackupServiceImpl;
@@ -34,7 +35,7 @@ pub struct AppContext {
 }
 
 impl AppContext {
-    pub async fn new(cli: &Cli, master_key: Option<PKey<Private>>) -> Result<Self, CommonError> {
+    pub async fn new(cli: &Cli, master_key: Option<PKey<Private>>, backup_keys: Option<BackupPrivateKeys>) -> Result<Self, CommonError> {
         // Shutdown/cancel semantics
         let shutdown_token = CancellationToken::new();
         let mut join_set = JoinSet::new();
@@ -69,7 +70,6 @@ impl AppContext {
         let data_tables = vec![
             COLLECTIONS_SENSEURS_HORAIRE.to_string(),
             COLLECTIONS_APPAREILS.to_string(),
-            COLLECTIONS_SENSEURS_HORAIRE.to_string(),
             // COLLECTIONS_LECTURES.to_string(),                // volatile until converted
             // COLLECTIONS_RELAIS.to_string(),                  // volatile
             // COLLECTIONS_NOTIFICATIONS_USAGERS.to_string(),   // volatile
@@ -110,6 +110,7 @@ impl AppContext {
             cli.restore,
             cli.noresume,
             master_key,
+            backup_keys,
         ).await?;
 
         Ok(AppContext {
@@ -154,6 +155,7 @@ async fn start_threads(
     is_restoring: bool,
     no_resume: bool,
     master_key: Option<PKey<Private>>,
+    backup_keys: Option<BackupPrivateKeys>,
 ) -> Result<(), CommonError> {
 
     // Connect to RabbitMQ (throws error on failure).
@@ -171,14 +173,22 @@ async fn start_threads(
         // Spawn consumer threads
         app_service.start(join_set, inbound.clone())?;
     } else {
-        let master_key = match master_key {
-            Some(key) => key,
-            None => panic!("Master key not provided for restoring, aborting")
-        };
+        // Restoration requires at least one decryption material: the CA master
+        // key (legacy path) and/or the system backup private keys (D-022
+        // re-derivation path). Mirrors the KeyMaster pattern.
+        if master_key.is_none() && backup_keys.is_none() {
+            panic!("No restoration material provided: pass --capath (CA master key) and/or --backup-x448-path/--backup-mlkem-path (system backup keys)")
+        }
         info!("Not starting consumer threads - restoring from backup");
         let shutdown_token_clone = shutdown_token.clone();
         join_set.spawn(async move {
-            restore_from_backup(app_service, no_resume, &master_key, shutdown_token_clone).await
+            restore_from_backup(
+                app_service,
+                no_resume,
+                master_key.as_ref(),
+                backup_keys.as_ref(),
+                shutdown_token_clone,
+            ).await
         });
     }
 

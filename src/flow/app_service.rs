@@ -17,6 +17,7 @@ use millegrilles_common_rust::v3::{BackupService, ChiffrageService, ConfigServic
 use millegrilles_common_rust::v3::facades::message_inbound::MessageInboundValidator;
 use millegrilles_common_rust::v3::facades::message_outbound::MessageOutboundFacade;
 use millegrilles_common_rust::v3::impls::messaging_service::MessagingServiceImpl;
+use millegrilles_common_rust::v3::models::BackupPrivateKeys;
 use std::sync::Arc;
 use millegrilles_common_rust::chrono::Utc;
 use millegrilles_common_rust::openssl::pkey::{PKey, Private};
@@ -307,6 +308,7 @@ impl ApplicationService {
     pub async fn restore(
         &self,
         master_key: Option<&PKey<Private>>,
+        backup_keys: Option<&BackupPrivateKeys>,
         resume: bool,
         version: Option<String>,
     ) -> Result<RestorationState, CommonError> {
@@ -322,6 +324,7 @@ impl ApplicationService {
             false,
             version,
             master_key,
+            backup_keys,
         ).await?;
         let duration = Utc::now() - start_time;
         info!("restore_domain duration: {} ms", duration.num_milliseconds());
